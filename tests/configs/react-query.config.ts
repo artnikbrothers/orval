@@ -36,6 +36,59 @@ export default defineConfig({
       target: '../specifications/issue-607.yaml',
     },
   },
+  // The mutator is picked per operation from its declared responses: a binary
+  // body gets `blobFetch`, an `ETag` header (declared through a
+  // `components/responses` $ref) gets `headersFetch`, the rest keeps the global
+  // `customFetch`.
+  mutatorForOperation: {
+    output: {
+      target: '../generated/react-query/mutator-for-operation/endpoints.ts',
+      schemas: '../generated/react-query/mutator-for-operation/model',
+      client: 'react-query',
+      httpClient: 'fetch',
+      mode: 'tags-split',
+      override: {
+        mutator: {
+          path: '../mutators/custom-fetch.ts',
+          name: 'customFetch',
+        },
+        mutatorForOperation: ({ responses }) => {
+          const success = Object.entries(responses)
+            .filter(([status]) => status.startsWith('2'))
+            .map(([, response]) => response);
+          if (
+            success.some((response) =>
+              Object.keys(response.content ?? {}).some(
+                (type) =>
+                  type === 'application/octet-stream' ||
+                  type.startsWith('image/'),
+              ),
+            )
+          ) {
+            return {
+              path: '../mutators/fetch-by-response.ts',
+              name: 'blobFetch',
+            };
+          }
+          if (success.some((response) => response.headers?.ETag)) {
+            return {
+              path: '../mutators/fetch-by-response.ts',
+              name: 'headersFetch',
+            };
+          }
+          return undefined;
+        },
+        query: {
+          version: 5,
+        },
+      },
+      clean: true,
+      formatter: 'prettier',
+    },
+    input: {
+      target: '../specifications/mutator-for-operation.yaml',
+    },
+  },
   issue2999: {
     output: {
       target: '../generated/react-query/issue-2999/endpoints.ts',

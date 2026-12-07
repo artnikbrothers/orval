@@ -1,0 +1,78 @@
+openapi: 3.1.0
+info:
+  title: Mutator for operation
+  version: 1.0.0
+tags:
+  - name: pets
+  - name: photos
+paths:
+  /pets:
+    get:
+      tags:
+        - pets
+      operationId: listPets
+      responses:
+        '200':
+          description: A list of pets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pet'
+  /pets/{petId}:
+    get:
+      tags:
+        - pets
+      operationId: getPet
+      parameters:
+        - name: petId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/VersionedPet'
+  /photos/{photoId}:
+    get:
+      tags:
+        - photos
+      operationId: getPhoto
+      parameters:
+        - name: photoId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The photo
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+components:
+  schemas:
+    Pet:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+  responses:
+    VersionedPet:
+      description: A pet with its version
+      headers:
+        ETag:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Pet'
