@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   getAngularQueryDependencies,
   getAngularQueryPackageName,
+  getReactQueryDependencies,
   getVueQueryDependencies,
   isQueryV5,
   isQueryV5WithDataTagError,
@@ -446,5 +447,44 @@ describe('getAngularQueryPackageName', () => {
 
     expect(imports).toContain("from '@tanstack/angular-query'");
     expect(imports).not.toContain('angular-query-experimental');
+  });
+});
+
+describe('getReactQueryDependencies', () => {
+  const hasUseCallback = (
+    dependencies: ReturnType<typeof getReactQueryDependencies>,
+  ) =>
+    dependencies.some(
+      (dep) =>
+        dep.dependency === 'react' &&
+        dep.exports.some((exp) => exp.name === 'useCallback'),
+    );
+
+  it('offers useCallback for a hook mutator picked per operation', () => {
+    const override = {
+      query: {},
+      mutatorForOperation: () => undefined,
+    } as unknown as Parameters<typeof getReactQueryDependencies>[5];
+
+    expect(
+      hasUseCallback(
+        getReactQueryDependencies(
+          false,
+          false,
+          undefined,
+          undefined,
+          false,
+          override,
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('leaves out useCallback without any mutator', () => {
+    expect(
+      hasUseCallback(
+        getReactQueryDependencies(false, false, undefined, undefined, false),
+      ),
+    ).toBe(false);
   });
 });

@@ -8,12 +8,14 @@ import {
   getQueryParams,
   getResponse,
 } from '../getters';
+import { resolveRef } from '../resolvers';
 import type {
   ContextSpec,
   GeneratorVerbOptions,
   GeneratorVerbsOptions,
   GetterBody,
   GetterParams,
+  MutatorOperationContext,
   NormalizedInputOptions,
   NormalizedMutator,
   NormalizedOperationOptions,
@@ -22,7 +24,9 @@ import type {
   OpenApiComponentsObject,
   OpenApiOperationObject,
   OpenApiPathItemObject,
+  OpenApiReferenceObject,
   OpenApiRequestBodyObject,
+  OpenApiResponseObject,
   Verbs,
 } from '../types';
 import {
@@ -434,6 +438,26 @@ export async function generateVerbOptions({
       mutationInvalidates: combineMutationInvalidates(invalidatesLevels),
     };
   }
+  // A mutator set for the operation or one of its tags wins over the function,
+  // and operations dropped by `useDeprecatedOperations: false` are skipped.
+  const { mutatorForOperation } = output.override;
+  const functionMutator =
+    mutatorForOperation &&
+    !overrideOperation?.mutator &&
+    !overrideTag.mutator &&
+    (!deprecated || output.override.useDeprecatedOperations !== false)
+      ? pickOperationMutator(mutatorForOperation, {
+          operationId,
+          verb,
+          path: pathRoute,
+          tags,
+          operation,
+          responses: resolveResponses(operation, context),
+        })
+      : undefined;
+  if (functionMutator) {
+    override.mutator = functionMutator;
+  }
   if (overrideOperation?.zod?.schemaExtension !== undefined) {
     override.zod.schemaExtension = overrideOperation.zod.schemaExtension;
   }
@@ -636,3 +660,33 @@ export function generateVerbsOptions({
     [] as GeneratorVerbsOptions,
   );
 }
+
+const pickOperationMutator = (
+  mutatorForOperation: NonNullable<
+    NormalizedOverrideOutput['mutatorForOperation']
+  >,
+  context: MutatorOperationContext,
+): NormalizedMutator | undefined => {
+  try {
+    return mutatorForOperation(context);
+  } catch (error) {
+    throw new Error(
+      `override.mutatorForOperation failed for operation "${context.operationId}".`,
+      { cause: error },
+    );
+  }
+};
+
+const resolveResponses = (
+  operation: OpenApiOperationObject,
+  context: ContextSpec,
+): Record<string, OpenApiResponseObject> =>
+  Object.fromEntries(
+    Object.entries(operation.responses ?? {}).map(([status, response]) => [
+      status,
+      resolveRef<OpenApiResponseObject>(
+        response as OpenApiReferenceObject,
+        context,
+      ).schema,
+    ]),
+  );

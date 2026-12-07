@@ -263,6 +263,193 @@ describe('normalizeOptions', () => {
     }
   });
 
+  describe('override.mutatorForOperation', () => {
+    const spec: OpenApiDocument = {
+      openapi: '3.1.0',
+      info: { title: 'Test', version: '1.0.0' },
+      paths: {},
+    };
+    const operationContext = {
+      verb: 'get' as const,
+      path: '/photos/{photoId}',
+      tags: [],
+      operation: {},
+      responses: {},
+    };
+
+    const normalizeWith = async (
+      workspace: string,
+      output: Partial<OutputOptions>,
+    ) =>
+      normalizeOptions(
+        {
+          input: { target: spec },
+          output: { target: './generated.ts', ...output },
+        },
+        workspace,
+      );
+
+    it('normalizes the mutator the function returns', async () => {
+      const workspace = await createTempWorkspace();
+
+      try {
+        const normalized = await normalizeWith(workspace, {
+          override: {
+            mutator: { path: './fetch.ts', name: 'apiFetch' },
+            mutatorForOperation: ({ operationId }) =>
+              operationId === 'getPhoto'
+                ? { path: './fetch.ts', name: 'apiBlobFetch' }
+                : undefined,
+          },
+        });
+
+        const pick = normalized.output.override.mutatorForOperation;
+        expect(
+          pick?.({ ...operationContext, operationId: 'getPhoto' }),
+        ).toMatchObject({
+          path: path.join(workspace, 'fetch.ts'),
+          name: 'apiBlobFetch',
+          default: false,
+        });
+        expect(
+          pick?.({ ...operationContext, operationId: 'listPets' }),
+        ).toBeUndefined();
+        expect(normalized.output.override.mutator?.name).toBe('apiFetch');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+
+    it('accepts a path string, like mutator', async () => {
+      const workspace = await createTempWorkspace();
+
+      try {
+        const normalized = await normalizeWith(workspace, {
+          override: { mutatorForOperation: () => './blob-fetch.ts' },
+        });
+
+        expect(
+          normalized.output.override.mutatorForOperation?.({
+            ...operationContext,
+            operationId: 'getPhoto',
+          }),
+        ).toMatchObject({
+          path: path.join(workspace, 'blob-fetch.ts'),
+          default: true,
+        });
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+
+    it('rejects a value that is not a function', async () => {
+      const workspace = await createTempWorkspace();
+
+      try {
+        await expect(
+          normalizeWith(workspace, {
+            override: {
+              mutatorForOperation:
+                './fetch.ts' as unknown as OverrideOutput['mutatorForOperation'],
+            },
+          }),
+        ).rejects.toThrow('`override.mutatorForOperation` must be a function.');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+
+    it('rejects a returned value that is not a mutator', async () => {
+      const workspace = await createTempWorkspace();
+
+      try {
+        const normalized = await normalizeWith(workspace, {
+          override: {
+            mutatorForOperation: () =>
+              42 as unknown as ReturnType<
+                NonNullable<OverrideOutput['mutatorForOperation']>
+              >,
+          },
+        });
+
+        expect(() =>
+          normalized.output.override.mutatorForOperation?.({
+            ...operationContext,
+            operationId: 'getPhoto',
+          }),
+        ).toThrow('got number');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+
+    it('rejects a Promise returned by an async function', async () => {
+      const workspace = await createTempWorkspace();
+
+      try {
+        const normalized = await normalizeWith(workspace, {
+          override: {
+            mutatorForOperation: (async () =>
+              undefined) as unknown as OverrideOutput['mutatorForOperation'],
+          },
+        });
+
+        expect(() =>
+          normalized.output.override.mutatorForOperation?.({
+            ...operationContext,
+            operationId: 'getPhoto',
+          }),
+        ).toThrow('a Promise (the function must be synchronous)');
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+
+    it('warns and drops it with the shared fetch runtime', async () => {
+      const workspace = await createTempWorkspace();
+      logWarningSpy.mockClear();
+
+      try {
+        const normalized = await normalizeWith(workspace, {
+          client: 'fetch',
+          override: {
+            mutator: { path: './fetch.ts', name: 'apiFetch' },
+            mutatorForOperation: () => undefined,
+            fetch: { runtimeImplementationStyle: 'shared' },
+          },
+        });
+
+        expect(logWarningSpy).toHaveBeenCalledWith(
+          expect.stringContaining('`override.mutatorForOperation` is ignored'),
+        );
+        expect(normalized.output.override.mutatorForOperation).toBeUndefined();
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+
+    it('does not warn with the inline fetch runtime', async () => {
+      const workspace = await createTempWorkspace();
+      logWarningSpy.mockClear();
+
+      try {
+        const normalized = await normalizeWith(workspace, {
+          client: 'fetch',
+          override: { mutatorForOperation: () => undefined },
+        });
+
+        expect(normalized.output.override.mutatorForOperation).toBeTypeOf(
+          'function',
+        );
+        expect(logWarningSpy).not.toHaveBeenCalledWith(
+          expect.stringContaining('`override.mutatorForOperation`'),
+        );
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe('tsconfig paths mutator specifiers (#4300)', () => {
     const setup = async (
       paths: Record<string, string[]>,

@@ -1468,6 +1468,11 @@ export async function normalizeOptions(
           outputOptions.override?.mutator,
           resolveTsconfigPath,
         ),
+        mutatorForOperation: normalizeMutatorForOperation(
+          outputWorkspace,
+          outputOptions.override?.mutatorForOperation,
+          resolveTsconfigPath,
+        ),
         formData: createFormData(
           outputWorkspace,
           outputOptions.override?.formData,
@@ -1847,6 +1852,7 @@ export async function normalizeOptions(
 
   validateFakerSchemasPath(normalizedOptions.output);
   validateMockFixtures(normalizedOptions.output);
+  dropMutatorForOperationWithSharedRuntime(normalizedOptions.output);
 
   // `paramsFilter` is only consumed by the Angular generator. That runs for
   // the `angular` client (regardless of `httpClient`, which stays at its
@@ -1948,6 +1954,64 @@ function resolveMutatorSpecifier(
   }
 
   return resolveTsconfigPath?.(value);
+}
+
+// The shared fetch runtime routes requests through the global `mutator` only,
+// so a mutator picked per operation could not take effect there.
+function dropMutatorForOperationWithSharedRuntime(
+  output: NormalizedOutputOptions,
+): void {
+  const usesSharedRuntime =
+    output.override.fetch.runtimeImplementationStyle === 'shared' &&
+    output.client !== OutputClient.MCP &&
+    (output.client === OutputClient.FETCH ||
+      output.httpClient === OutputHttpClient.FETCH);
+  if (output.override.mutatorForOperation && usesSharedRuntime) {
+    logger.warn(
+      "`override.mutatorForOperation` is ignored with `override.fetch.runtimeImplementationStyle: 'shared'`, which only uses `override.mutator`. Use `runtimeImplementationStyle: 'inline'` to pick a mutator per operation.",
+    );
+    output.override.mutatorForOperation = undefined;
+  }
+}
+
+function normalizeMutatorForOperation(
+  workspace: string,
+  mutatorForOperation: OverrideOutput['mutatorForOperation'],
+  resolveTsconfigPath?: TsconfigPathsResolver,
+): NormalizedOverrideOutput['mutatorForOperation'] {
+  if (mutatorForOperation === undefined) {
+    return undefined;
+  }
+  if (!isFunction(mutatorForOperation)) {
+    throw new Error(
+      styleText('red', '`override.mutatorForOperation` must be a function.'),
+    );
+  }
+  return (context) => {
+    const mutator: unknown = mutatorForOperation(context);
+    if (mutator === undefined) {
+      return undefined;
+    }
+    if (!isString(mutator) && !isObject(mutator)) {
+      throw new Error(
+        `expected a mutator (a path or { path, name }) or undefined, got ${describeValue(mutator)}.`,
+      );
+    }
+    return normalizeMutator(workspace, mutator as Mutator, resolveTsconfigPath);
+  };
+}
+
+function describeValue(value: unknown): string {
+  if (value === null) {
+    return 'null';
+  }
+  if (Array.isArray(value)) {
+    return 'an array';
+  }
+  if (value instanceof Promise) {
+    return 'a Promise (the function must be synchronous)';
+  }
+  return typeof value;
 }
 
 function normalizeMutator(

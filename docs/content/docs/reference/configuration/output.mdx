@@ -1555,6 +1555,54 @@ export default defineConfig({
 });
 ```
 
+### mutatorForOperation
+
+**Type:** `Function`
+
+Picks a [`mutator`](#mutator) for each operation. The function gets the operation and returns a mutator (a path or an object, like `mutator`), or `undefined` to use the global `mutator`. Use it when the right client depends on the operation itself, for example a mutator that reads response headers for operations that return them, or one that returns a `Blob` for binary responses.
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      override: {
+        mutator: { path: './api/mutator/fetch.ts', name: 'apiFetch' },
+        mutatorForOperation: ({ responses }) => {
+          const isBinary = Object.entries(responses).some(
+            ([status, response]) =>
+              status.startsWith('2') &&
+              Object.keys(response.content ?? {}).some(
+                (type) =>
+                  type === 'application/octet-stream' ||
+                  type.startsWith('image/'),
+              ),
+          );
+
+          return isBinary
+            ? { path: './api/mutator/fetch.ts', name: 'apiBlobFetch' }
+            : undefined;
+        },
+      },
+    },
+  },
+});
+```
+
+The function receives:
+
+| Field         | Description                                                                 |
+| ------------- | --------------------------------------------------------------------------- |
+| `operationId` | The operation id.                                                           |
+| `verb`        | The HTTP method, e.g. `get`.                                                |
+| `path`        | The path as written in the specification, e.g. `/pets/{petId}`.             |
+| `tags`        | The operation's tags.                                                       |
+| `operation`   | The operation object from the specification.                                |
+| `responses`   | The operation's responses, with `$ref`s to `components/responses` resolved. |
+
+The objects come from the specification, so treat them as read-only. A `mutator` set in [`operations`](#overrideoperations) or [`tags`](#overridetags) takes precedence, and the function is not called for that operation. If the function throws, generation fails with the operation id in the error.
+
+The shared fetch runtime ([`override.fetch.runtimeImplementationStyle: 'shared'`](#runtimeimplementationstyle)) only uses the global `mutator`, so Orval warns and ignores `mutatorForOperation` there. Use the `inline` style to pick a mutator per operation.
+
 ### title
 
 **Type:** `String | Function`

@@ -169,6 +169,9 @@ export interface NormalizedOverrideOutput {
   title?: (title: string) => string;
   transformer?: OutputTransformer;
   mutator?: NormalizedMutator;
+  mutatorForOperation?: (
+    context: MutatorOperationContext,
+  ) => NormalizedMutator | undefined;
   operations: Record<string, NormalizedOperationOptions | undefined>;
   tags: Record<string, NormalizedOperationOptions | undefined>;
   mock?: OverrideMockOptions;
@@ -957,10 +960,33 @@ export type FormDataType<TMutator> =
       arrayHandling: FormDataArrayHandling;
     };
 
+/**
+ * What a `mutatorForOperation` function receives for each operation.
+ * The objects come from the specification, so treat them as read-only.
+ */
+export interface MutatorOperationContext {
+  operationId: string;
+  verb: Verbs;
+  /** The path as written in the specification, e.g. `/pets/{petId}`. */
+  path: string;
+  tags: string[];
+  operation: OpenApiOperationObject;
+  /** The operation's responses, with `$ref`s to `components/responses` resolved. */
+  responses: Record<string, OpenApiResponseObject>;
+}
+
 export interface OverrideOutput {
   title?: (title: string) => string;
   transformer?: OutputTransformer;
   mutator?: Mutator;
+  /**
+   * Picks a mutator for each operation. Return `undefined` to use `mutator`.
+   * A mutator set in `operations` or `tags` takes precedence. Throwing fails
+   * the generation.
+   */
+  mutatorForOperation?: (
+    context: MutatorOperationContext,
+  ) => Mutator | undefined;
   operations?: Record<string, OperationOptions>;
   tags?: Record<string, OperationOptions>;
   mock?: OverrideMockOptions;

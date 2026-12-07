@@ -212,8 +212,12 @@ export const getReactQueryDependencies: ClientDependenciesBuilder = (
       ? hasReactQuery && !hasReactQueryV4
       : queryVersion <= 3;
 
+  // A mutator picked per operation can be a hook, same as a tag mutator.
+  const hasHookMutator =
+    hasGlobalMutator || hasTagsMutator || !!override?.mutatorForOperation;
+
   return [
-    ...(hasGlobalMutator || hasTagsMutator ? REACT_DEPENDENCIES : []),
+    ...(hasHookMutator ? REACT_DEPENDENCIES : []),
     ...(!hasGlobalMutator && httpClient === OutputHttpClient.AXIOS
       ? AXIOS_DEPENDENCIES
       : []),

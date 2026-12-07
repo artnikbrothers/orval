@@ -1259,6 +1259,54 @@ export default defineConfig({
 });
 ```
 
+### mutatorForOperation
+
+**类型：** `Function`
+
+为每个 operation 选择一个 [`mutator`](#mutator)。该函数接收 operation 信息，返回一个 mutator（路径或对象，与 `mutator` 相同），返回 `undefined` 时使用全局 `mutator`。适用于需要根据 operation 本身选择 client 的场景，例如为返回响应头的 operation 使用读取 headers 的 mutator，或为二进制响应使用返回 `Blob` 的 mutator。
+
+```ts title="orval.config.ts"
+export default defineConfig({
+  petstore: {
+    output: {
+      override: {
+        mutator: { path: './api/mutator/fetch.ts', name: 'apiFetch' },
+        mutatorForOperation: ({ responses }) => {
+          const isBinary = Object.entries(responses).some(
+            ([status, response]) =>
+              status.startsWith('2') &&
+              Object.keys(response.content ?? {}).some(
+                (type) =>
+                  type === 'application/octet-stream' ||
+                  type.startsWith('image/'),
+              ),
+          );
+
+          return isBinary
+            ? { path: './api/mutator/fetch.ts', name: 'apiBlobFetch' }
+            : undefined;
+        },
+      },
+    },
+  },
+});
+```
+
+函数接收的参数：
+
+| 字段          | 说明                                                             |
+| ------------- | ---------------------------------------------------------------- |
+| `operationId` | operation id。                                                   |
+| `verb`        | HTTP 方法，例如 `get`。                                          |
+| `path`        | 规范中的原始路径，例如 `/pets/{petId}`。                         |
+| `tags`        | operation 的 tags。                                              |
+| `operation`   | 规范中的 operation 对象。                                        |
+| `responses`   | operation 的响应，指向 `components/responses` 的 `$ref` 已解析。 |
+
+这些对象直接来自规范，请勿修改。在 [`operations`](#overrideoperations) 或 [`tags`](#overridetags) 中设置的 `mutator` 优先，此时不会为该 operation 调用该函数。函数抛出错误时生成失败，错误信息包含 operation id。
+
+共享 fetch 运行时（`override.fetch.runtimeImplementationStyle: 'shared'`）只使用全局 `mutator`，因此 Orval 会给出警告并忽略 `mutatorForOperation`。如需按 operation 选择 mutator，请使用 `inline` 方式。
+
 ### title
 
 **类型：** `String | Function`
